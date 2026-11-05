@@ -7,6 +7,7 @@ const scheduler = require('./scheduler');
 const { runBothWithRetry } = require('./runner');
 const createSettingsRouter = require('./routes/settings');
 const testsRoutes = require('./routes/tests');
+const auth = require('./auth');
 
 const PORT = process.env.PORT || 3000;
 
@@ -16,6 +17,9 @@ load();
 const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '2mb' }));
+
+// Login: must be installed before any other route so everything is gated.
+auth.install(app);
 
 function armScheduler() {
   const db = load();
@@ -44,5 +48,6 @@ app.use((err, req, res, next) => {
 
 app.listen(PORT, () => {
   console.log(`NetPulse listening on port ${PORT}`);
+  console.log(auth.configured() ? 'Login: ENABLED' : 'Login: no password yet - open the web UI to create one');
   armScheduler();
 });

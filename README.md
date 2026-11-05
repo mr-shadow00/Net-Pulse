@@ -140,6 +140,16 @@ caption shows how much of the plan you got.
    container logs if it takes a while the first time).
 4. Open `http://<your-zimaos-ip>:8091` and hit **Run test now**.
 
+## Login
+
+The web UI is protected by a password. On first open you will be asked to create one.
+Change it any time in **Settings -> Change password**, and use **Log out** in the top bar.
+Logins last 30 days. The password is stored as a hash in `data/auth.json`.
+
+Optional: set `APP_PASSWORD` in the compose file to fix the password there instead
+(then it can't be changed in the UI). To reset a forgotten password, stop the app,
+delete `data/auth.json`, and start it again; you will be asked to create a new one.
+
 ## Troubleshooting: tests won't complete
 
 If **both** Local and Global fail at the same time, it almost always means

@@ -249,7 +249,7 @@ a { color: var(--local); }
 .legend-btn.active { color: var(--text); border-color: var(--c); }
 .legend-btn.active::before { opacity: 1; }
 
-.range-select, select, input[type=text], input[type=number] {
+.range-select, select, input[type=text], input[type=number], input[type=password] {
   background: var(--bg-elevated); color: var(--text); border: 1px solid var(--card-border);
   border-radius: var(--radius-sm); padding: 8px 10px; font-size: 13px;
 }

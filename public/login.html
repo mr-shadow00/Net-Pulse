@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NetPulse &middot; Login</title>
+<link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+<link rel="stylesheet" href="/css/style.css" />
+<style>
+  .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .login-card { width: 100%; max-width: 360px; }
+  .login-card h1 { font-size: 20px; margin: 0 0 4px; display: flex; align-items: center; gap: 10px; }
+  .login-card .row { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+  .login-card label { font-size: 12px; color: var(--muted); }
+  .login-card input { background: var(--bg-elevated); color: var(--text); border: 1px solid var(--card-border); border-radius: var(--radius-sm); padding: 10px 12px; font-size: 14px; }
+  .login-card input:focus { outline: none; border-color: var(--local); }
+  .login-card .btn { width: 100%; margin-top: 18px; }
+  .login-err { color: var(--danger); background: var(--danger-bg); border-radius: var(--radius-sm); padding: 8px 10px; font-size: 12.5px; margin-top: 14px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="login-wrap">
+  <form id="form" class="panel login-card">
+    <h1>NetPulse</h1>
+    <p class="muted small" id="sub">Sign in to continue</p>
+    <div class="row">
+      <label for="pw" id="pwLabel">Password</label>
+      <input id="pw" type="password" autocomplete="current-password" autofocus required />
+    </div>
+    <div class="row" id="pw2Row" hidden>
+      <label for="pw2">Confirm password</label>
+      <input id="pw2" type="password" autocomplete="new-password" />
+    </div>
+    <p class="login-err" id="err" hidden></p>
+    <button class="btn btn-primary" id="btn" type="submit">Sign in</button>
+  </form>
+</div>
+<script>
+(async () => {
+  const $ = (id) => document.getElementById(id);
+  let setup = false;
+  try {
+    const st = await (await fetch('/api/auth/status')).json();
+    if (st.authed) return (location.href = '/');
+    setup = !st.configured;
+  } catch (e) {}
+  if (setup) {
+    $('sub').textContent = 'First run: create a password';
+    $('pwLabel').textContent = 'New password (min 6 characters)';
+    $('pw').autocomplete = 'new-password';
+    $('pw2Row').hidden = false;
+    $('pw2').required = true;
+    $('btn').textContent = 'Create password';
+  }
+  $('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('err').hidden = true;
+    if (setup && $('pw').value !== $('pw2').value) {
+      $('err').textContent = 'Passwords do not match';
+      return ($('err').hidden = false);
+    }
+    $('btn').disabled = true;
+    try {
+      const res = await fetch(setup ? '/api/auth/setup' : '/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: $('pw').value }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed');
+      location.href = '/';
+    } catch (ex) {
+      $('err').textContent = ex.message;
+      $('err').hidden = false;
+      $('btn').disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>

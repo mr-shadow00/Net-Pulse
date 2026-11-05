@@ -29,6 +29,7 @@
   <nav class="tabs">
     <button class="tab-btn active" data-view="dashboard">Dashboard</button>
     <button class="tab-btn" data-view="settings">Settings</button>
+    <button class="tab-btn" id="logout-btn" title="Log out">Log out</button>
   </nav>
 </header>
 
@@ -342,6 +343,23 @@
         <button class="btn btn-primary" id="save-settings-btn">Save settings</button>
         <span class="test-result" id="save-result"></span>
       </div>
+    </div>
+
+    <div class="panel form-panel" id="password-panel">
+      <h3>Change password</h3>
+      <div class="form-row">
+        <label>Current password</label>
+        <input type="password" id="pw-current" autocomplete="current-password" />
+      </div>
+      <div class="form-row">
+        <label>New password</label>
+        <input type="password" id="pw-new" autocomplete="new-password" placeholder="min 6 characters" />
+      </div>
+      <div class="form-row-actions">
+        <button class="btn btn-secondary" id="change-pw-btn">Change password</button>
+        <span class="test-result" id="pw-result"></span>
+      </div>
+      <p class="muted small" id="pw-env-note" hidden>The password is set by the <code>APP_PASSWORD</code> environment variable, so it can only be changed there.</p>
     </div>
 
     <div class="panel form-panel danger-zone">

@@ -14,3 +14,5 @@ services:
       - PORT=3000
       - DATA_DIR=/app/data
       - TZ=your-time-zone
+      # Optional: fix the login password here. Leave empty to create it on first visit.
+      - APP_PASSWORD=

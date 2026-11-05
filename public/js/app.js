@@ -20,6 +20,10 @@
     });
     let body = null;
     try { body = await res.json(); } catch (e) { /* no body */ }
+    if (res.status === 401 && !path.startsWith('/auth/')) {
+      window.location.href = '/login.html';
+      throw new Error('Not logged in');
+    }
     if (!res.ok) throw new Error((body && body.message) || `Request failed (${res.status})`);
     return body;
   }
@@ -388,6 +392,42 @@
     await api('/tests', { method: 'DELETE' });
     toast('History cleared.');
     await refreshDashboard();
+  });
+
+  // ---------------- Login / logout ----------------
+  $('#logout-btn').addEventListener('click', async () => {
+    try { await fetch('/api/auth/logout', { method: 'POST' }); } catch (e) {}
+    window.location.href = '/login.html';
+  });
+
+  (async function setupPasswordPanel() {
+    try {
+      const st = await api('/auth/status');
+      if (st.passwordFromEnv) {
+        $('#pw-current').closest('.form-row').hidden = true;
+        $('#pw-new').closest('.form-row').hidden = true;
+        $('#change-pw-btn').hidden = true;
+        $('#pw-env-note').hidden = false;
+      }
+    } catch (e) { /* ignore */ }
+  })();
+
+  $('#change-pw-btn').addEventListener('click', async () => {
+    const resultEl = $('#pw-result');
+    try {
+      await api('/auth/password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword: $('#pw-current').value, newPassword: $('#pw-new').value })
+      });
+      $('#pw-current').value = '';
+      $('#pw-new').value = '';
+      resultEl.textContent = 'Password changed';
+      resultEl.className = 'test-result ok';
+    } catch (e) {
+      resultEl.textContent = e.message;
+      resultEl.className = 'test-result err';
+    }
+    setTimeout(() => { resultEl.textContent = ''; }, 4000);
   });
 
   // ---------------- Boot ----------------
