@@ -1,172 +1,204 @@
+<div align="center">
+
+<img src="public/icons/icon-192.png" alt="NetPulse logo" width="96" height="96">
+
 # NetPulse
 
-A self-hosted network speed monitor for ZimaOS. It runs two speed tests on
-a schedule you control, one after the other (never at the same time —
-running both together would have each test starving the other of
-bandwidth and giving misleadingly low numbers on both). Local and Global
-deliberately use two **completely independent** engines on separate
-infrastructure, so a problem with one (a rate limit, a temporary block, an
-outage) can never take down both at once:
+**Track your internet speed over time, separately for your local ISP network and for the wider internet.**
 
-- **Local test** — uses the official **Ookla Speedtest CLI** (the engine
-  behind speedtest.net), which automatically picks the nearest server,
-  including ISP-hosted local ones, so you get a true local (e.g. BDIX)
-  reading. The CLI is downloaded automatically on first use into the data
-  folder (`data/bin`) and reused after that. Ookla's licence allows this for
-  personal, non-commercial use, and NetPulse accepts it on your behalf. If
-  Ookla can't run, or the nearest server is more than 60 ms away (not
-  really local), the Local test falls back to Cloudflare's public speed test
-  endpoints, so a run still produces a result. The server shown in the
-  History table tells you which one ran.
-- **Global test** — uses **NDT7**, the protocol from Measurement Lab
-  (M-Lab), which is the same underlying tech behind Google's own "speed
-  test" pop-up. Excludes any server in your own country and picks the
-  best remaining one, automatically trying the next candidate if one
-  doesn't respond.
+![Node.js 20](https://img.shields.io/badge/Node.js-20-339933?logo=nodedotjs&logoColor=white)
+![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+![ZimaOS / CasaOS](https://img.shields.io/badge/ZimaOS%20%2F%20CasaOS-ready-4c8bf5)
 
-Both engines pick their own server automatically — **there is nothing to
-configure or scan for**. Both tests measure download, upload, latency and
-jitter, and everything is plotted on two separate history graphs plus a
-combined "Recent Speed Tests" list.
+</div>
 
-## Worth knowing about each engine
+---
 
-**Cloudflare's speed test** is plain HTTPS against `speed.cloudflare.com`
-— no account, no API key, and it's the exact same infrastructure Cloudflare
-runs their own public speed test on, so it's built to handle this kind of
-traffic. It's commercial CDN infrastructure (not shared research infra),
-so bandwidth isn't artificially capped the way some free measurement
-platforms can be.
+## Overview
 
-**M-Lab NDT7** is an open, non-profit measurement platform (partners
-include Google) that **publishes collected test results publicly** for
-internet-research purposes — see their
-[privacy policy](https://www.measurementlab.net/privacy/). That openness
-is the tradeoff for a free, globally-distributed research-grade server
-network — which, being free rather than commercial, can have individual
-servers that are busier or briefly unreachable more often than a large
-commercial network. To offset that, NetPulse asks M-Lab's locate service
-for several ranked nearby servers (not just the top one) and automatically
-tries the next one if a server doesn't respond.
+NetPulse runs speed tests on a schedule and keeps the history, so you can see how your connection really behaves over days and weeks instead of relying on a single test.
 
-Neither engine needs any account, API key, or manual server URL from you,
-and neither requires downloading or running any external binary — both
-are plain HTTPS/WebSocket calls made directly from Node.
+Each run measures two things:
 
-## How Global picks "outside your country"
+- **Local network**: the speed to a nearby server on your ISP's own network, for example the local exchange (BDIX in Bangladesh).
+- **Global internet**: the speed to an overseas server, which shows what you get for international traffic.
 
-M-Lab's locate service returns servers ranked by proximity, so for almost
-everyone the nearest one is in their own country. NetPulse treats that top
-entry's country as "home," drops every candidate in that country, and
-tries the best few of what's left until one gives a full result — falling
-through to the next if a server is busy or doesn't respond.
+Results appear on a dashboard with gauges, averages and history charts. If you enter the speeds of your ISP plan, NetPulse also shows how much of the plan you are actually getting.
 
-## How Global avoids wasting time on dead servers
+## Screenshots
 
-Three things work together to cut down on Global failures from busy or
-unreachable M-Lab servers:
+| Dashboard | History charts |
+| :---: | :---: |
+| ![Dashboard](docs/screenshots/dashboard.png) | ![History charts](docs/screenshots/history.png) |
 
-1. **More candidates per run** — up to 8 (not just the top few), so a
-   couple of bad servers in a row doesn't mean giving up.
-2. **A quick handshake check first** — before running a full ~20-second
-   download+upload test against a candidate, NetPulse opens a real
-   WebSocket connection to it for a few seconds to confirm it's actually
-   accepting connections. A dead or overloaded server gets ruled out in
-   a few seconds instead of chewing through most of the time budget.
-3. **Remembering what worked last time** — whichever server succeeded on
-   the most recent run(s) is tried *first* on the next one (up to 8
-   remembered, most-recent-first), since a server that worked recently is
-   a good bet to work again. This is separate from the dynamic ranked
-   list, so it still adapts automatically as conditions change.
+![Login page](docs/screenshots/login.png)
 
-## Automatic retry on failure
+> The screenshots show sample data created for this documentation, because the speed tests need a live internet connection.
 
-If a scheduled run has a server hiccup, NetPulse waits 2 minutes and
-retries the *whole* Local+Global pair — up to 2 retries (3 attempts total)
-— rather than leaving a failed hour sitting there until the next scheduled
-run. Every attempt is still recorded in history. Manual "Run test now"
-clicks are always a single attempt, so the button responds immediately.
+## Features
 
-## Running indicator
+- Two separate tests per run, local and global, run one after the other and never at the same time.
+- Live gauges for download and upload, plus latency and jitter.
+- Optional ISP plan speeds, which add a plan marker to the gauges and colour the cards by how close you are to the plan.
+- Automatic scheduling, from every 15 minutes up to every 24 hours.
+- Run both tests, only the local test, or only the global test, on demand.
+- History charts for 1 hour, 24 hours, 1 week, 1 month, 3 months or all time.
+- A table of recent tests that you can filter by server.
+- Automatic cleanup of old results (90 days by default).
+- Password-protected, with the password set on first visit or fixed through an environment variable.
+- Installable as a web app (manifest and service worker included).
 
-A small pulsing badge appears next to "NetPulse" in the top bar whenever a
-test is actively running — manual or scheduled — and clears automatically
-when it finishes.
+## How it works
 
-## ISP plan, health colours and speedometer
+```mermaid
+flowchart LR
+    Browser["Browser<br/>dashboard"] -->|"Run now, settings"| API["NetPulse server<br/>Express on port 3000"]
+    Timer["Scheduler<br/>(optional)"] --> Runner
+    API --> Runner["Test runner"]
+    Runner -->|"1. global test"| MLab["M-Lab NDT7<br/>overseas server"]
+    Runner -->|"2. local test"| Ookla["Ookla speedtest CLI<br/>nearest ISP server"]
+    Ookla -.->|"fallback if it fails"| CF["Cloudflare<br/>speed test"]
+    Runner --> DB[("data/db.json<br/>results and settings")]
+    API --> Auth[("data/auth.json<br/>password hash")]
+```
 
-Under **Settings** there are two plan panels, because most ISPs sell two
-different speeds:
+### Test engines
 
-- **ISP Plan — Local (BDIX)** — your BDIX / local-network speed
-- **ISP Plan — Global (Internet)** — your international internet speed
+| Test | Engine | Notes |
+| --- | --- | --- |
+| Global | M-Lab NDT7 | Measures against an overseas server. |
+| Local | Ookla speedtest CLI | Downloaded automatically into `data/bin` the first time a local test runs, so the server needs internet access at that moment. Its use is subject to [Ookla's terms](https://www.speedtest.net/about/eula). |
+| Local (fallback) | Cloudflare speed test | Used only if the Ookla test fails. The server name shown with the result tells you which engine ran. |
 
-Enter the download/upload speed for each. Once set (blank = off):
+## Project structure
 
-- Each history chart gets a dashed **plan reference line** for its own plan.
-- The stat cards are **health-coloured** (green / yellow / red). Speeds are
-  judged against that network's plan (80%+ = green, 50-80% = yellow, below =
-  red); latency and jitter use fixed thresholds, looser for Global since it is
-  an overseas test. Thresholds live in the `HEALTH` object in `public/js/app.js`.
-- The **speedometers** at the top of the dashboard scale around each plan and
-  mark it with a dashed tick.
+```text
+netpulse/
+├── server/
+│   ├── index.js                  Express server
+│   ├── auth.js                   Password handling and sessions
+│   ├── db.js                     JSON storage and settings
+│   ├── runner.js                 Runs the global and local tests
+│   ├── scheduler.js              Automatic test schedule
+│   ├── mlabSpeedtest.js          Global test (M-Lab NDT7)
+│   ├── ooklaSpeedtest.js         Local test (Ookla CLI)
+│   ├── cloudflareSpeedtest.js    Local test fallback
+│   ├── localSpeedtest.js         Chooses the local engine
+│   └── routes/
+│       ├── tests.js              Test results and run API
+│       └── settings.js           Settings API
+├── public/                       Web interface
+│   ├── index.html                Dashboard and settings
+│   ├── login.html                Login page
+│   ├── manifest.json             Web app manifest
+│   ├── sw.js                     Service worker
+│   ├── css/
+│   ├── js/
+│   └── icons/
+├── package.json
+├── package-lock.json
+├── NetPulse compose.yaml         Docker Compose file for ZimaOS / CasaOS
+├── .dockerignore
+├── .gitignore
+└── docs/
+    └── screenshots/              Images used in this README
+```
 
-An old single plan saved by a previous version is copied to both networks
-automatically.
+## Installation on ZimaOS or CasaOS
 
-### Speedometers
+### 1. Copy the files to your server
 
-At the top of the dashboard each network (Local / Global) has a box with two
-small speedometers: **Download** (blue) and **Upload** (green), plus Ping and
-Jitter. They show the result of the **latest finished test** and update only
-after a test ends - nothing moves while a test is running.
+Create the folder `/DATA/AppData/netpulse/app` on your server and copy these items into it. The `docs` folder and the compose file do not need to be copied.
 
-The dial scale uses fine, even steps (for example 0, 5, 10, 15 ... 50) so low
-speeds are easy to read. If a plan is set, a dashed tick marks it and the
-caption shows how much of the plan you got.
+```text
+/DATA/AppData/netpulse/
+├── app/
+│   ├── server/              <- copy the whole folder
+│   ├── public/              <- copy the whole folder
+│   ├── package.json         <- copy
+│   ├── package-lock.json    <- copy
+│   └── node_modules/        <- created automatically on first start
+└── data/                    <- created automatically
+    ├── db.json                  results and settings
+    ├── auth.json                password hash
+    ├── bin/                     Ookla CLI, downloaded on first local test
+    └── ookla-home/              small config files used by the Ookla CLI
+```
 
-## Install on ZimaOS
+### 2. Add the app
 
-1. Make these folders and copy the app files into them (rename `netpulse`
-   in every path below if you want a different folder name — just keep it
-   consistent with the compose file):
-   ```
-   /DATA/AppData/netpulse/app/    ← server/, public/, package.json go here
-   /DATA/AppData/netpulse/data/   ← leave empty, NetPulse writes its db here
-   ```
-2. In ZimaOS: **App Store → Install a Customized App → Docker Compose** tab,
-   and paste in the contents of `NetPulse compose.yaml`.
-3. Start the app and wait for the first `npm install` to finish (check the
-   container logs if it takes a while the first time).
-4. Open `http://<your-zimaos-ip>:8091` and hit **Run test now**.
+1. Open the **Custom Install** option in your ZimaOS or CasaOS dashboard.
+2. Choose **Import** and paste the contents of `NetPulse compose.yaml`.
+3. Replace `your-time-zone` in the `TZ` line with your own time zone, for example `Asia/Dhaka`.
+4. Optionally set `APP_PASSWORD`.
+5. Click **Install**.
 
-## Login
+The first start downloads the dependencies, so it needs an internet connection and can take a minute or two. After that, open `http://<server-ip>:8091`.
 
-The web UI is protected by a password. On first open you will be asked to create one.
-Change it any time in **Settings -> Change password**, and use **Log out** in the top bar.
-Logins last 30 days. The password is stored as a hash in `data/auth.json`.
+> **Port note:** the compose file publishes NetPulse on host port `8091`, the same port used by the LanDrop compose file. If you run both apps, change the first number in one of the `ports` entries.
 
-Optional: set `APP_PASSWORD` in the compose file to fix the password there instead
-(then it can't be changed in the UI). To reset a forgotten password, stop the app,
-delete `data/auth.json`, and start it again; you will be asked to create a new one.
+### 3. Create your password
 
-## Troubleshooting: tests won't complete
+If you did not set `APP_PASSWORD`, the app asks you to create a password the first time you open it.
 
-If **both** Local and Global fail at the same time, it almost always means
-the container itself has no outbound internet access (check DNS inside
-the container, Docker network mode, and firewall rules) — since the two
-engines are otherwise completely independent of each other and don't
-share any infrastructure.
+## Configuration
 
-If only **one** of them fails, that provider is likely having a temporary
-issue — NetPulse already retries a few candidates automatically within a
-Global run, and the scheduler retries the whole Local+Global pair a
-couple of times if needed before giving up for that hour.
+### Environment variables
 
-## Notes
+| Variable | Default in compose | Description |
+| --- | --- | --- |
+| `PORT` | `3000` | Port inside the container. The compose file publishes it on host port `8091`. |
+| `DATA_DIR` | `/app/data` | Folder where results, settings and the password hash are stored. |
+| `TZ` | `your-time-zone` | Container time zone. Replace the placeholder with your own. |
+| `APP_PASSWORD` | empty | If set, this password is used for the interface. If empty, you create the password in the browser on first visit. |
 
-- All data is stored as JSON in `/app/data/db.json` inside the data
-  volume — back that file up if you care about your history.
-- Bandwidth is measured the same way the official speed.cloudflare.com
-  page / Google's speed-test pop-up would show you, since these are the
-  same underlying engines.
+### Settings in the interface
+
+Open **Settings** in the top bar to change these.
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| Schedule | off | Turn automatic tests on or off. |
+| Interval | 1 hour | How often scheduled tests run: 15 or 30 minutes, 1, 3, 6, 12 or 24 hours. |
+| Data retention | 90 days | Results older than this are removed automatically. |
+| ISP plan, local | not set | Download and upload speed of your plan for the local network, in Mbps. |
+| ISP plan, global | not set | Download and upload speed of your plan for the internet, in Mbps. |
+| Clear all history | | Deletes every stored result. |
+
+## Usage
+
+1. Open the dashboard and click **Run test now** for a first measurement. Use the small menu next to the button to run only the local or only the global test.
+2. Enter your ISP plan speeds in **Settings** if you want the plan markers and health colours.
+3. Turn on the schedule to build up history.
+4. Use the range selectors above the charts to look at a day, a week or longer.
+
+## Data and backups
+
+All data is in the `data` folder. To back up NetPulse, copy `/DATA/AppData/netpulse/data`. The `bin` and `ookla-home` folders can be left out, because they are recreated automatically.
+
+## Security notes
+
+- The dashboard and API require a login. Use a strong password.
+- The server needs outbound internet access to run tests and to download the Ookla CLI the first time.
+- If you expose the app outside your home network, put it behind HTTPS, for example with a reverse proxy.
+
+## Run without Docker
+
+You need Node.js 20 or newer.
+
+```bash
+npm install --omit=dev
+PORT=3000 node server/index.js
+```
+
+Open `http://localhost:3000`. Data is stored in a `data` folder inside the project unless you set `DATA_DIR`.
+
+## Troubleshooting
+
+| Problem | What to check |
+| --- | --- |
+| The page does not load right after installing | The first start is downloading dependencies. Wait a minute and refresh. |
+| The local test fails the first time | The Ookla CLI is downloaded on first use. Make sure the server has internet access, then run it again. |
+| Local results show a different server than expected | If Ookla fails, the Cloudflare fallback runs. The server name next to the result shows which engine was used. |
+| The port is already in use | Another app uses `8091`. Change the first number in the `ports` entry. |
+| No automatic tests appear | The schedule is off by default. Turn it on in **Settings**. |

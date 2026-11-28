@@ -38,6 +38,22 @@ const PING_COUNT = 8; // first is discarded (connection warm-up)
 const PING_TIMEOUT_MS = 6000;
 const CONNECT_TIMEOUT_MS = 8000;
 
+// Browser-like headers: Cloudflare's speed endpoints can reject bare
+// requests that look like scripts.
+const HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+  'Referer': 'https://speed.cloudflare.com/',
+  'Origin': 'https://speed.cloudflare.com',
+  'Accept': '*/*'
+};
+
+/** fetch() hides the real reason behind "fetch failed" — dig it out of e.cause. */
+function describeError(e) {
+  const c = e && e.cause;
+  if (c) return `${e.message}: ${c.code ? c.code + ' ' : ''}${c.message || ''}`.trim();
+  return (e && e.message) || String(e);
+}
+
 function round(n, d = 2) {
   const f = Math.pow(10, d);
   return Math.round((n + Number.EPSILON) * f) / f;
@@ -58,14 +74,14 @@ async function fetchTrace() {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), CONNECT_TIMEOUT_MS);
   try {
-    const res = await fetch(TRACE_URL, { signal: controller.signal, cache: 'no-store' });
+    const res = await fetch(TRACE_URL, { signal: controller.signal, cache: 'no-store', headers: HEADERS });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return parseTrace(await res.text());
   } catch (e) {
     if (e.name === 'AbortError') {
       throw new Error(`Could not reach Cloudflare within ${CONNECT_TIMEOUT_MS / 1000}s — check that this device has internet access.`);
     }
-    throw new Error(`Could not reach Cloudflare: ${e.message}`);
+    throw new Error(`Could not reach Cloudflare: ${describeError(e)}`);
   } finally {
     clearTimeout(timer);
   }
@@ -84,7 +100,7 @@ async function measureDownloadSingle(durationMs) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), Math.max(remaining, 250));
     try {
-      const res = await fetch(url, { signal: controller.signal, cache: 'no-store' });
+      const res = await fetch(url, { signal: controller.signal, cache: 'no-store', headers: HEADERS });
       if (!res.ok || !res.body) throw new Error(`Download endpoint returned HTTP ${res.status}`);
       const reader = res.body.getReader();
       while (true) {
@@ -124,7 +140,7 @@ async function measureUploadSingle(durationMs) {
       const res = await fetch(UP_URL, {
         method: 'POST',
         signal: controller.signal,
-        headers: { 'Content-Type': 'application/octet-stream' },
+        headers: { ...HEADERS, 'Content-Type': 'application/octet-stream' },
         body: payload,
         cache: 'no-store'
       });
@@ -165,7 +181,7 @@ async function measureDownloadParallel(durationMs) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), Math.max(remaining, 250));
       try {
-        const res = await fetch(url, { signal: controller.signal, cache: 'no-store' });
+        const res = await fetch(url, { signal: controller.signal, cache: 'no-store', headers: HEADERS });
         if (!res.ok || !res.body) throw new Error(`Download endpoint returned HTTP ${res.status}`);
         const reader = res.body.getReader();
         while (true) {
@@ -214,7 +230,7 @@ async function measureUploadParallel(durationMs) {
         const res = await fetch(UP_URL, {
           method: 'POST',
           signal: controller.signal,
-          headers: { 'Content-Type': 'application/octet-stream' },
+          headers: { ...HEADERS, 'Content-Type': 'application/octet-stream' },
           body,
           cache: 'no-store'
         });
@@ -273,7 +289,7 @@ async function measureLatencyJitter() {
     const timer = setTimeout(() => controller.abort(), PING_TIMEOUT_MS);
     const t0 = performance.now();
     try {
-      await fetch(url, { method: 'GET', cache: 'no-store', signal: controller.signal });
+      await fetch(url, { method: 'GET', cache: 'no-store', signal: controller.signal, headers: HEADERS });
       samples.push(performance.now() - t0);
     } catch (e) {
       // skip a failed ping rather than aborting the whole test

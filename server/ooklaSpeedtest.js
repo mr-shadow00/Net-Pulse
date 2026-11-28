@@ -48,13 +48,34 @@ function run(cmd, args, opts = {}) {
   });
 }
 
+/** Node's fetch() hides the real reason behind "fetch failed" — dig it out
+ * of e.cause (DNS failure, timeout, TLS error, connection refused...). */
+function describeError(e) {
+  if (e && e.name === 'AbortError') return 'timed out';
+  const c = e && e.cause;
+  if (c) return `${e.message}: ${c.code ? c.code + ' ' : ''}${c.message || ''}`.trim();
+  return (e && e.message) || String(e);
+}
+
+/** True if the saved binary actually starts (not truncated/corrupt/wrong arch). */
+function binaryWorks(bin) {
+  return new Promise((resolve) => {
+    execFile(bin, ['--version'], { timeout: 15000, env: { ...process.env, HOME: HOME_DIR } }, (err) => resolve(!err));
+  });
+}
+
 let installing = null;
 
 /** Makes sure the CLI binary exists; downloads + unpacks it on first use. */
 function ensureBinary() {
-  if (fs.existsSync(BIN_PATH)) return Promise.resolve(BIN_PATH);
   if (installing) return installing;
   installing = (async () => {
+    fs.mkdirSync(HOME_DIR, { recursive: true });
+    if (fs.existsSync(BIN_PATH)) {
+      if (await binaryWorks(BIN_PATH)) return BIN_PATH;
+      console.warn('[local test] saved Ookla CLI is broken — deleting and downloading it again');
+      try { fs.unlinkSync(BIN_PATH); } catch (_) { /* ignore */ }
+    }
     const arch = ARCH_NAMES[process.arch];
     if (!arch) throw new Error(`Ookla CLI is not available for this CPU type (${process.arch})`);
     const url = `https://install.speedtest.net/app/cli/ookla-speedtest-${VERSION}-linux-${arch}.tgz`;
@@ -69,7 +90,7 @@ function ensureBinary() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       buf = Buffer.from(await res.arrayBuffer());
     } catch (e) {
-      throw new Error(`could not download the Ookla CLI from install.speedtest.net (${e.name === 'AbortError' ? 'timed out' : e.message})`);
+      throw new Error(`could not download the Ookla CLI from install.speedtest.net (${describeError(e)})`);
     } finally {
       clearTimeout(timer);
     }
@@ -94,9 +115,9 @@ function ensureBinary() {
 }
 
 /** Runs the CLI once and returns its parsed JSON result. */
-function runCli(bin) {
+function runCli(bin, extraArgs = []) {
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, ['--accept-license', '--accept-gdpr', '--format=json'], {
+    const child = spawn(bin, ['--accept-license', '--accept-gdpr', '--format=json', ...extraArgs], {
       env: { ...process.env, HOME: HOME_DIR },
       stdio: ['ignore', 'pipe', 'pipe']
     });
@@ -131,9 +152,47 @@ function runCli(bin) {
   });
 }
 
+/** Nearest-first list of Ookla server ids (used if the automatic pick fails). */
+async function listServerIds(bin) {
+  try {
+    const out = await run(bin, ['--accept-license', '--accept-gdpr', '--servers', '--format=json'], {
+      env: { ...process.env, HOME: HOME_DIR }, timeout: 30000
+    });
+    const ids = [];
+    out.split('\n').forEach((line) => {
+      line = line.trim();
+      if (!line.startsWith('{')) return;
+      try {
+        const obj = JSON.parse(line);
+        (obj.servers || []).forEach((sv) => ids.push(sv.id));
+      } catch (e) { /* ignore */ }
+    });
+    return ids;
+  } catch (e) {
+    return [];
+  }
+}
+
+async function runCliWithFallbackServers(bin) {
+  try {
+    return await runCli(bin);
+  } catch (firstErr) {
+    console.warn(`[local test] Ookla automatic server pick failed (${firstErr.message}) — trying nearest servers one by one`);
+    const ids = (await listServerIds(bin)).slice(0, 3);
+    for (const id of ids) {
+      try {
+        return await runCli(bin, ['--server-id', String(id)]);
+      } catch (e) {
+        console.warn(`[local test] Ookla server ${id} failed — ${e.message}`);
+      }
+    }
+    throw firstErr;
+  }
+}
+
 async function runOoklaTest() {
   const bin = await ensureBinary();
-  const r = await runCli(bin);
+  const r = await runCliWithFallbackServers(bin);
 
   const latency = r.ping && r.ping.latency;
   if (!(r.download && r.download.bandwidth > 0) || !(r.upload && r.upload.bandwidth > 0) || typeof latency !== 'number') {
