@@ -51,24 +51,84 @@ function round(n, d = 2) {
   return Math.round((n + Number.EPSILON) * f) / f;
 }
 
+// M-Lab's Locate service rate-limits clients (HTTP 429). To stay well under
+// the limit NetPulse (a) identifies itself with a client_name, (b) optionally
+// sends an API key (set MLAB_API_KEY in the container environment — free from
+// M-Lab, see https://www.measurementlab.net/docs/), (c) reuses the last
+// candidate list for a few minutes (its signed URLs stay valid ~10 min), so
+// retries and back-to-back manual runs don't hit the service again, and
+// (d) when it IS told to slow down, waits the time the service asks for and
+// remembers a cool-down instead of hammering it.
+const CLIENT_NAME = 'netpulse';
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_LOCATE_TRIES = 3;
+const MAX_WAIT_MS = 45 * 1000;
+let cache = null; // { at, results }
+let cooldownUntil = 0;
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function describeError(e) {
+  const c = e && e.cause;
+  if (c) return `${e.message}: ${c.code ? c.code + ' ' : ''}${c.message || ''}`.trim();
+  return (e && e.message) || String(e);
+}
+
 /** Asks M-Lab's Locate service for the ranked list of nearby NDT7 servers. */
 async function fetchCandidates() {
+  if (cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.results;
+
   const url = new URL(LOCATE_URL);
   Object.entries(CLIENT_METADATA).forEach(([k, v]) => url.searchParams.set(k, v));
+  url.searchParams.set('client_name', CLIENT_NAME);
+  if (process.env.MLAB_API_KEY) url.searchParams.set('key', process.env.MLAB_API_KEY);
 
-  let res;
-  try {
-    res = await fetch(url.toString(), { signal: AbortSignal.timeout(LOCATE_TIMEOUT_MS), cache: 'no-store' });
-  } catch (e) {
-    throw new Error(`Could not reach M-Lab's locate service: ${e.message} (check that this device has internet access)`);
+  if (Date.now() < cooldownUntil) {
+    const mins = Math.ceil((cooldownUntil - Date.now()) / 60000);
+    throw new Error(`M-Lab's locate service asked NetPulse to slow down (HTTP 429); waiting about ${mins} more min before asking again`);
   }
-  if (!res.ok) throw new Error(`M-Lab's locate service returned HTTP ${res.status}`);
 
-  const data = await res.json();
-  if (!data || !Array.isArray(data.results) || !data.results.length) {
-    throw new Error('M-Lab\'s locate service did not return any candidate servers.');
+  let lastStatus = null;
+  for (let attempt = 1; attempt <= MAX_LOCATE_TRIES; attempt++) {
+    let res;
+    try {
+      res = await fetch(url.toString(), {
+        signal: AbortSignal.timeout(LOCATE_TIMEOUT_MS),
+        cache: 'no-store',
+        headers: { 'User-Agent': `${CLIENT_NAME}/1.0 (self-hosted speed monitor)` }
+      });
+    } catch (e) {
+      throw new Error(`Could not reach M-Lab's locate service: ${describeError(e)} (check that this device has internet access)`);
+    }
+
+    if (res.status === 429 || res.status === 503) {
+      lastStatus = res.status;
+      const retryAfter = Number(res.headers.get('retry-after'));
+      const waitMs = Math.min(MAX_WAIT_MS, retryAfter > 0 ? retryAfter * 1000 : attempt * 15000);
+      if (attempt < MAX_LOCATE_TRIES) {
+        console.warn(`[global test] locate service returned HTTP ${res.status} — waiting ${Math.round(waitMs / 1000)}s then retrying (${attempt}/${MAX_LOCATE_TRIES})`);
+        await sleep(waitMs);
+        continue;
+      }
+      // Still limited: back off for 10 min (or what the service asked for) so
+      // the scheduled retries don't keep hitting it.
+      cooldownUntil = Date.now() + Math.max(10 * 60 * 1000, retryAfter > 0 ? retryAfter * 1000 : 0);
+      // Last resort: slightly stale candidates may still be usable.
+      if (cache && Date.now() - cache.at < 9 * 60 * 1000) return cache.results;
+      throw new Error(`M-Lab's locate service returned HTTP ${lastStatus} (rate limited) — NetPulse will back off for 10 min. Setting a free MLAB_API_KEY avoids this.`);
+    }
+    if (!res.ok) throw new Error(`M-Lab's locate service returned HTTP ${res.status}`);
+
+    const data = await res.json();
+    if (!data || !Array.isArray(data.results) || !data.results.length) {
+      throw new Error('M-Lab\'s locate service did not return any candidate servers.');
+    }
+    cooldownUntil = 0;
+    cache = { at: Date.now(), results: data.results };
+    return data.results;
   }
-  return data.results;
 }
 
 /** Builds the {'///ndt/v7/download', '///ndt/v7/upload'} shape the

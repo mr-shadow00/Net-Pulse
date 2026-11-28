@@ -160,11 +160,18 @@ async function runBothWithRetry() {
   return withActivity('both', async () => {
     let result;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-      result = await runBothCore();
+      if (attempt === 1) {
+        result = await runBothCore();
+      } else {
+        // Only re-run what failed — re-running a test that already worked
+        // wastes bandwidth and, for Global, extra calls to M-Lab's rate-limited locate service.
+        if (!result.global.success) result.global = await runAndRecord('global');
+        if (!result.local.success) result.local = await runAndRecord('local');
+      }
       const ok = result.local.success && result.global.success;
       if (ok) break;
       if (attempt < MAX_ATTEMPTS) {
-        console.log(`[scheduler] attempt ${attempt}/${MAX_ATTEMPTS} had a failure (local: ${result.local.success ? 'ok' : 'failed'}, global: ${result.global.success ? 'ok' : 'failed'}) — retrying in ${RETRY_DELAY_MS / 60000} min`);
+        console.log(`[scheduler] attempt ${attempt}/${MAX_ATTEMPTS} had a failure (local: ${result.local.success ? 'ok' : 'failed'}, global: ${result.global.success ? 'ok' : 'failed'}) — retrying only the failed one in ${RETRY_DELAY_MS / 60000} min`);
         await sleep(RETRY_DELAY_MS);
       }
     }

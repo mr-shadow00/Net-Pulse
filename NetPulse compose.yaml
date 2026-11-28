@@ -4,7 +4,7 @@ services:
     container_name: netpulse
     restart: unless-stopped
     working_dir: /app
-    command: ["sh", "-c", "[ -d node_modules ] || npm install --omit=dev --no-audit --no-fund; node server/index.js"]
+    command: ["sh", "-c", "[ -d node_modules/express ] || npm install --omit=dev --no-audit --no-fund; node server/index.js"]
     ports:
       - "8091:3000"
     volumes:
@@ -16,3 +16,5 @@ services:
       - TZ=your-time-zone
       # Optional: fix the login password here. Leave empty to create it on first visit.
       - APP_PASSWORD=
+      # Optional: free M-Lab API key, avoids "HTTP 429" from the Global test.
+      - MLAB_API_KEY=
