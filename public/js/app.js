@@ -2,7 +2,7 @@
 (function () {
   const state = {
     settings: null,
-    range: { local: '7d', global: '7d' },
+    range: { local: '24h', global: '24h' },
     visible: {
       local: { download: true, upload: true, latency: true, jitter: true },
       global: { download: true, upload: true, latency: true, jitter: true }
