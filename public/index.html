@@ -213,7 +213,7 @@
         <h3>Recent Speed Tests</h3>
       </div>
       <div class="table-controls">
-        <input type="text" id="table-filter" placeholder="Filter by server…" />
+        <input type="text" id="table-filter" placeholder="Filter by protocol or server…" />
       </div>
       <div class="table-controls table-controls-center">
         <div class="type-segmented" id="table-type-filter" role="group" aria-label="Filter by type">
@@ -228,6 +228,7 @@
             <tr>
               <th>Type</th>
               <th>Date</th>
+              <th>Protocol</th>
               <th>Server</th>
               <th>Latency</th>
               <th>Jitter</th>
@@ -236,7 +237,7 @@
             </tr>
           </thead>
           <tbody id="tests-tbody">
-            <tr><td colspan="7" class="muted center">No tests yet — hit "Run test now" above.</td></tr>
+            <tr><td colspan="8" class="muted center">No tests yet — hit "Run test now" above.</td></tr>
           </tbody>
         </table>
       </div>

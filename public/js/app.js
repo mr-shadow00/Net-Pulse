@@ -269,36 +269,60 @@
     renderTable();
   }
 
+  // Splits the stored label into a protocol (Ookla / Cloudflare / M-Lab) and a
+  // clean server name, so old and new history rows both display the same way.
+  function splitServer(t) {
+    const label = (t.serverLabel || '').trim();
+    let m;
+    if ((m = label.match(/^Ookla(?: overseas)?\s*\((.*)\)$/i))) return { protocol: 'Ookla', server: m[1] };
+    if (/^Ookla/i.test(label)) return { protocol: 'Ookla', server: '—' };
+    if ((m = label.match(/^Cloudflare\s*\((.*)\)$/i))) return { protocol: 'Cloudflare', server: m[1] };
+    if (/^Cloudflare/i.test(label)) return { protocol: 'Cloudflare', server: '—' };
+    // Everything else on the Global test is M-Lab (its labels are just "City, Country").
+    if (t.type === 'global') {
+      const generic = !label || /^M-Lab NDT7$/i.test(label);
+      return { protocol: 'M-Lab', server: generic ? '—' : label };
+    }
+    // Local failure with no server recorded
+    return { protocol: '—', server: !label || /^Local speed test$/i.test(label) ? '—' : label };
+  }
+
   let tableTypeFilter = 'all';
 
   function renderTable() {
     const filterText = $('#table-filter').value.trim().toLowerCase();
     const rows = allTests.filter((t) => {
       if (tableTypeFilter !== 'all' && t.type !== tableTypeFilter) return false;
-      if (filterText && !(t.serverLabel || '').toLowerCase().includes(filterText)) return false;
+      if (filterText) {
+        const sp = splitServer(t);
+        if (!`${sp.protocol} ${sp.server} ${t.serverLabel || ''}`.toLowerCase().includes(filterText)) return false;
+      }
       return true;
     });
 
     const tbody = $('#tests-tbody');
     if (!rows.length) {
-      tbody.innerHTML = `<tr><td colspan="7" class="muted center">No matching tests.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" class="muted center">No matching tests.</td></tr>`;
       return;
     }
 
     tbody.innerHTML = rows.map((t) => {
       const badge = `<span class="type-badge ${t.type}">${t.type}</span>`;
+      const sp = splitServer(t);
       if (!t.success) {
         return `<tr>
           <td>${badge}</td>
           <td>${fmtDate(t.timestamp)}</td>
-          <td>${escapeHtml(t.serverLabel || '')}</td>
+          <td>${escapeHtml(sp.protocol)}</td>
+          <td>${escapeHtml(sp.server)}</td>
           <td colspan="4" class="cell-error">${escapeHtml(t.error || 'Failed')}</td>
         </tr>`;
       }
       return `<tr>
         <td>${badge}</td>
         <td>${fmtDate(t.timestamp)}</td>
-        <td>${escapeHtml(t.serverLabel || '')}</td>
+        <td>${escapeHtml(sp.protocol)}</td>
+          <td>${escapeHtml(sp.server)}</td>
         <td class="cell-latency">${fmt(t.latency)}ms</td>
         <td class="cell-jitter">${fmt(t.jitter)}ms</td>
         <td class="cell-download">${fmt(t.download)} Mbps</td>

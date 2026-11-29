@@ -16,5 +16,3 @@ services:
       - TZ=your-time-zone
       # Optional: fix the login password here. Leave empty to create it on first visit.
       - APP_PASSWORD=
-      # Optional: free M-Lab API key, avoids "HTTP 429" from the Global test.
-      - MLAB_API_KEY=

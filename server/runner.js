@@ -19,7 +19,7 @@
 
 const { withLock, save, load, genId } = require('./db');
 const { runLocalTest } = require('./localSpeedtest');
-const { runMLabTest } = require('./mlabSpeedtest');
+const { runGlobalTest } = require('./globalTest');
 
 const MAX_RECENT_SERVERS = 8;
 
@@ -43,7 +43,7 @@ async function runEngine(type) {
   try {
     const result = type === 'local'
       ? await runLocalTest()
-      : await runMLabTest((load().settings.globalRecentServers || []).map((s) => s.machine));
+      : await runGlobalTest((load().settings.globalRecentServers || []).map((s) => s.machine));
     return {
       serverLabel: result.serverLabel || fallbackLabel,
       serverUrl: result.serverUrl || '',
@@ -82,7 +82,8 @@ async function runAndRecord(type) {
     db.tests.push(record);
     db.tests.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
     pruneOldTests(db);
-    if (type === 'global' && record.success && outcome.serverUrl) {
+    // Only M-Lab servers are remembered; the overseas Ookla fallback is not.
+    if (type === 'global' && record.success && outcome.serverUrl && !String(outcome.serverLabel).startsWith('Ookla')) {
       rememberRecentServer(db, { machine: outcome.serverUrl, name: outcome.serverLabel });
     }
     save(db);

@@ -42,7 +42,7 @@ const LOCATE_URL = 'https://locate.measurementlab.net/v2/nearest/ndt/ndt7';
 const CLIENT_METADATA = { client_library_name: 'ndt7-js', client_library_version: '0.0.6' };
 const LOCATE_TIMEOUT_MS = 10000;
 const MAX_CANDIDATES = 8; // try up to this many ranked, non-domestic servers before giving up
-const QUICK_CHECK_TIMEOUT_MS = 3500; // just confirming the server accepts a connection
+const QUICK_CHECK_TIMEOUT_MS = 8000; // just confirming the server accepts a connection
 const PER_CANDIDATE_TIMEOUT_MS = 35000; // full download + upload together, per candidate
 const NDT7_SUBPROTOCOL = 'net.measurementlab.ndt.v7';
 
@@ -51,16 +51,16 @@ function round(n, d = 2) {
   return Math.round((n + Number.EPSILON) * f) / f;
 }
 
-// M-Lab's Locate service rate-limits clients (HTTP 429). To stay well under
-// the limit NetPulse (a) identifies itself with a client_name, (b) optionally
-// sends an API key (set MLAB_API_KEY in the container environment — free from
-// M-Lab, see https://www.measurementlab.net/docs/), (c) reuses the last
-// candidate list for a few minutes (its signed URLs stay valid ~10 min), so
-// retries and back-to-back manual runs don't hit the service again, and
-// (d) when it IS told to slow down, waits the time the service asks for and
+// M-Lab's Locate service rate-limits clients (HTTP 429). To stay under the
+// limit NetPulse (a) identifies itself with a client_name, (b) reuses the last
+// candidate list for a minute (its signed URLs expire after ~2 min, so only
+// briefly) so retries and back-to-back runs don't hit the service again, and
+// (c) when told to slow down, waits the time the service asks for and
 // remembers a cool-down instead of hammering it.
 const CLIENT_NAME = 'netpulse';
-const CACHE_TTL_MS = 5 * 60 * 1000;
+// The server URLs M-Lab hands out carry a short-lived access token (about 2 min).
+// Reusing them for longer makes every server reject the connection, so keep this short.
+const CACHE_TTL_MS = 60 * 1000;
 const MAX_LOCATE_TRIES = 3;
 const MAX_WAIT_MS = 45 * 1000;
 let cache = null; // { at, results }
@@ -83,7 +83,6 @@ async function fetchCandidates() {
   const url = new URL(LOCATE_URL);
   Object.entries(CLIENT_METADATA).forEach(([k, v]) => url.searchParams.set(k, v));
   url.searchParams.set('client_name', CLIENT_NAME);
-  if (process.env.MLAB_API_KEY) url.searchParams.set('key', process.env.MLAB_API_KEY);
 
   if (Date.now() < cooldownUntil) {
     const mins = Math.ceil((cooldownUntil - Date.now()) / 60000);
@@ -116,8 +115,8 @@ async function fetchCandidates() {
       // the scheduled retries don't keep hitting it.
       cooldownUntil = Date.now() + Math.max(10 * 60 * 1000, retryAfter > 0 ? retryAfter * 1000 : 0);
       // Last resort: slightly stale candidates may still be usable.
-      if (cache && Date.now() - cache.at < 9 * 60 * 1000) return cache.results;
-      throw new Error(`M-Lab's locate service returned HTTP ${lastStatus} (rate limited) — NetPulse will back off for 10 min. Setting a free MLAB_API_KEY avoids this.`);
+      if (cache && Date.now() - cache.at < 100 * 1000) return cache.results;
+      throw new Error(`M-Lab's locate service returned HTTP ${lastStatus} (rate limited) — NetPulse will back off for 10 min.`);
     }
     if (!res.ok) throw new Error(`M-Lab's locate service returned HTTP ${res.status}`);
 
@@ -149,22 +148,22 @@ function quickReachabilityCheck(downloadUrl) {
   return new Promise((resolve) => {
     let settled = false;
     let socket;
-    const finish = (ok) => {
+    const finish = (ok, reason) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       if (socket) {
         try { socket.terminate ? socket.terminate() : socket.close(); } catch (e) { /* already closing */ }
       }
-      resolve(ok);
+      resolve(ok ? { ok: true } : { ok: false, reason });
     };
-    const timer = setTimeout(() => finish(false), QUICK_CHECK_TIMEOUT_MS);
+    const timer = setTimeout(() => finish(false, `no answer within ${QUICK_CHECK_TIMEOUT_MS / 1000}s`), QUICK_CHECK_TIMEOUT_MS);
     try {
       socket = new WebSocket(downloadUrl, NDT7_SUBPROTOCOL);
       socket.on('open', () => finish(true));
-      socket.on('error', () => finish(false));
+      socket.on('error', (err) => finish(false, (err && (err.code ? err.code + ' ' : '') + err.message) || 'connection error'));
     } catch (e) {
-      finish(false);
+      finish(false, e.message);
     }
   });
 }
@@ -288,9 +287,9 @@ async function runMLabTest(recentMachines = []) {
       continue;
     }
 
-    const alive = await quickReachabilityCheck(urls['///ndt/v7/download']);
-    if (!alive) {
-      attemptErrors.push(`${candidate.machine || 'unknown server'}: didn't respond to a quick connection check`);
+    const check = await quickReachabilityCheck(urls['///ndt/v7/download']);
+    if (!check.ok) {
+      attemptErrors.push(`${candidate.machine || 'unknown server'}: connection check failed (${check.reason})`);
       continue;
     }
 

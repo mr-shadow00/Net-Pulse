@@ -214,4 +214,4 @@ async function runOoklaTest() {
   };
 }
 
-module.exports = { runOoklaTest };
+module.exports = { runOoklaTest, ensureBinary, runCli, HOME_DIR };
