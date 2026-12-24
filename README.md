@@ -95,10 +95,11 @@ netpulse/
 │   ├── css/
 │   ├── js/
 │   └── icons/
+├── Dockerfile
+├── .dockerignore
 ├── package.json
 ├── package-lock.json
 ├── NetPulse compose.yaml         Docker Compose file for ZimaOS / CasaOS
-├── .dockerignore
 ├── .gitignore
 └── docs/
     └── screenshots/              Images used in this README
@@ -106,40 +107,19 @@ netpulse/
 
 ## Installation on ZimaOS or CasaOS
 
-### 1. Copy the files to your server
+The app comes as a ready-made Docker image, `mrshadow00/netpulse:latest`. You don't need to copy any app files to the server.
 
-Create the folder `/DATA/AppData/netpulse/app` on your server and copy these items into it. The `docs` folder and the compose file do not need to be copied.
+### 1. Add the app
 
-```text
-/DATA/AppData/netpulse/
-├── app/
-│   ├── server/              <- copy the whole folder
-│   ├── public/              <- copy the whole folder
-│   ├── package.json         <- copy
-│   ├── package-lock.json    <- copy
-│   └── node_modules/        <- created automatically on first start
-└── data/                    <- created automatically
-    ├── db.json                  results and settings
-    ├── auth.json                password hash
-    ├── bin/                     Ookla CLI, downloaded on first local test
-    └── ookla-home/              small config files used by the Ookla CLI
-```
+Import `NetPulse compose.yaml` as a custom app (or run `docker compose -f "NetPulse compose.yaml" up -d`). Check the settings in the file first, such as the time zone or passwords. Your data is stored in `/DATA/AppData/netpulse/data`.
 
-### 2. Add the app
+### 2. Open it
 
-1. Open the **Custom Install** option in your ZimaOS or CasaOS dashboard.
-2. Choose **Import** and paste the contents of `NetPulse compose.yaml`.
-3. Replace `your-time-zone` in the `TZ` line with your own time zone, for example `Asia/Dhaka`.
-4. Optionally set `APP_PASSWORD`.
-5. Click **Install**.
+Open the app's port in your browser and finish the first-run setup.
 
-The first start downloads the dependencies, so it needs an internet connection and can take a minute or two. After that, open `http://<server-ip>:8091`.
+### Updating
 
-> **Port note:** the compose file publishes NetPulse on host port `8091`, the same port used by the LanDrop compose file. If you run both apps, change the first number in one of the `ports` entries.
-
-### 3. Create your password
-
-If you did not set `APP_PASSWORD`, the app asks you to create a password the first time you open it.
+Use the app's check for update option, or run `docker compose -f "NetPulse compose.yaml" pull` followed by `docker compose -f "NetPulse compose.yaml" up -d`. The data folder is kept.
 
 ## Configuration
 
@@ -197,7 +177,6 @@ Open `http://localhost:3000`. Data is stored in a `data` folder inside the proje
 
 | Problem | What to check |
 | --- | --- |
-| The page does not load right after installing | The first start is downloading dependencies. Wait a minute and refresh. |
 | The local test fails the first time | The Ookla CLI is downloaded on first use. Make sure the server has internet access, then run it again. |
 | Local results show a different server than expected | If Ookla fails, the Cloudflare fallback runs. The server name next to the result shows which engine was used. |
 | The port is already in use | Another app uses `8091`. Change the first number in the `ports` entry. |
